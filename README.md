@@ -1,0 +1,140 @@
+<p align="center">
+  <img src="Resources/icon_1024.png" width="128" alt="MeetingScribe icon">
+</p>
+
+<h1 align="center">MeetingScribe</h1>
+
+<p align="center">
+  Record Microsoft Teams (or any) meetings on your Mac, transcribe them, and get an AI summary.<br>
+  <b>Free and on-device by default</b>. No account, no cloud, no subscription.
+</p>
+
+---
+
+## Features
+
+- **Records both sides of the call**: your microphone ("Me") and system audio ("Others") as two separate tracks.
+- **On-device transcription** with Apple's Speech framework (`SpeechAnalyzer`), with timestamps and speaker labels.
+- **On-device summaries** with Apple Intelligence (Foundation Models). Free, private, works offline.
+- **Optional Claude summaries** for higher quality on long meetings (bring your own Anthropic API key).
+- Structured summary: TL;DR, key points, decisions, action items (checklist), open questions.
+- Works with Teams, Zoom, Meet, Slack huddles, or anything that plays audio.
+- Everything is saved as plain files in `~/Documents/MeetingScribe/`.
+
+## Requirements
+
+- macOS 26 (Tahoe) or later. Apple silicon recommended.
+- Apple Intelligence turned on, for free summaries (System Settings → Apple Intelligence & Siri).
+- To build from source: Xcode 26 / Swift 6.2 or later.
+
+## Install
+
+### Download
+
+1. Download `MeetingScribe.zip` from the [latest release](../../releases/latest).
+2. Unzip it and move `MeetingScribe.app` to `/Applications`.
+3. The app isn't notarized, so macOS blocks it on first launch. Either right-click the app → **Open**, or run:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/MeetingScribe.app
+   ```
+
+### Build from source
+
+```bash
+git clone https://github.com/vyacheslav-kara/MeetingScribe.git
+cd MeetingScribe
+./build.sh install     # builds, signs, and copies to /Applications
+```
+
+Other options:
+
+| Command | What it does |
+|---|---|
+| `./build.sh` | Build `build/MeetingScribe.app` |
+| `./build.sh install` | Build and install to `/Applications` |
+| `./build.sh package` | Build and create `build/MeetingScribe.zip` for distribution |
+
+If you have an "Apple Development" signing identity, the build script uses it, so macOS remembers the app's permissions across rebuilds. Otherwise it signs ad-hoc.
+
+## Usage
+
+1. Open MeetingScribe and grant the permissions on first run:
+   - **Microphone**: your voice.
+   - **Screen & System Audio Recording**: other participants' audio. No video is saved.
+2. Optionally type a meeting title, then press **Record** (⌘R).
+3. When the meeting ends, press **Stop & Summarize** (⌘.).
+4. The app transcribes both tracks, merges them by time, and writes the summary.
+
+Use the **⋯** menu on a meeting to re-transcribe, re-summarize, copy, or show the files in Finder.
+
+> **Tip:** Use headphones. With speakers, your mic also picks up the other participants, and their words appear twice in the transcript.
+
+## Settings (⌘,)
+
+| Setting | Options |
+|---|---|
+| Summarize with | **Apple Intelligence** (free, on-device, default) or **Claude** (needs API key) |
+| Anthropic API key | Stored in your macOS Keychain. Get one at [console.anthropic.com](https://console.anthropic.com). |
+| Meeting language | Any language supported by on-device speech recognition. The model downloads automatically. |
+
+## How it works
+
+```
+ScreenCaptureKit ──┬─ system audio ─→ others.m4a ─┐
+                   └─ microphone ───→ me.m4a ─────┤
+                                                  ▼
+                     SpeechAnalyzer (on-device) → transcript.md
+                                                  ▼
+          Apple Intelligence (on-device)  or  Claude API → summary.md
+```
+
+- **Recording**: one `SCStream` captures system audio and the microphone (macOS 15+ API), written as AAC.
+- **Transcription**: each track is transcribed separately, then segments are merged in time order and labeled "Me" / "Others".
+- **Summarization (on-device)**: the Apple model has a small context window, so long transcripts are summarized in chunks first, then the notes are combined into the final summary.
+- **Summarization (Claude)**: the full transcript goes to the Claude Messages API in one request.
+
+Each meeting is a folder:
+
+```
+~/Documents/MeetingScribe/2026-11-12_14-30-00/
+├── me.m4a
+├── others.m4a
+├── transcript.md
+├── summary.md
+└── meeting.json
+```
+
+## Privacy
+
+- With the default settings, audio, transcripts, and summaries **never leave your Mac**.
+- If you choose Claude, only the transcript text is sent to Anthropic's API. Audio is never uploaded.
+- Your API key is stored in the macOS Keychain.
+- **Recording laws vary.** Tell participants you're recording and get consent where required.
+
+## Limitations
+
+- "Others" is one combined track. Individual remote speakers aren't separated (the summary uses names when they're mentioned).
+- On-device summaries are less detailed than Claude's on long meetings.
+- The per-app capture option can miss Teams audio, because Teams plays sound through helper processes. Use "All system audio" (the default).
+
+## Project structure
+
+```
+Sources/MeetingScribe/
+├── App.swift              SwiftUI views and settings
+├── AppModel.swift         Meeting storage and the record → transcribe → summarize pipeline
+├── Recorder.swift         ScreenCaptureKit audio capture
+├── Transcriber.swift      SpeechAnalyzer transcription and merging
+├── LocalSummarizer.swift  Apple Intelligence summaries (chunked)
+└── Summarizer.swift       Claude API summaries and Keychain storage
+Resources/                 Info.plist, app icon, icon generator script
+build.sh                   Build, install, and package script
+```
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+## License
+
+[MIT](LICENSE)

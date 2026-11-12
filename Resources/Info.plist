@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>MeetingScribe</string>
+    <key>CFBundleDisplayName</key>
+    <string>MeetingScribe</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.meetingscribe.app</string>
+    <key>CFBundleExecutable</key>
+    <string>MeetingScribe</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>MeetingScribe records your voice during meetings so it can be transcribed and summarized.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>MeetingScribe transcribes meeting audio on this Mac.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>MeetingScribe captures system audio (the other meeting participants) via screen recording permission. No video is saved.</string>
+</dict>
+</plist>
