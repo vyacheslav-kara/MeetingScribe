@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import UserNotifications
 
 struct Meeting: Codable, Identifiable, Hashable {
     var id: String          // folder name
@@ -45,6 +46,8 @@ enum SummaryEngine: String, CaseIterable, Identifiable {
 
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
     @Published var meetings: [Meeting] = []
     @Published var selection: Meeting.ID?
     @Published var sources: [AudioSource] = [AudioSource(name: "All system audio (recommended)", bundleID: nil)]
@@ -54,13 +57,29 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @AppStorage("localeID") var localeID: String = Locale.current.identifier
     @AppStorage("summaryEngine") var summaryEngine: String = SummaryEngine.apple.rawValue
+    /// Stop automatically after this many minutes with no sound on either track (0 = never).
+    @AppStorage("autoStopSilenceMinutes") var autoStopSilenceMinutes: Int = 5
+    /// Stop automatically after this many hours (0 = never).
+    @AppStorage("maxRecordingHours") var maxRecordingHours: Int = 4
+    /// Seconds with no sound on either track, while recording.
+    @Published var silentFor: Double = 0
 
     let recorder = Recorder()
     private var currentMeeting: Meeting?
+    private var watchdog: Task<Void, Never>?
+    private var queue: [Meeting] = []   // meetings waiting to be processed
+    private var processing = false
 
-    init() {
+    private init() {
         loadMeetings()
         Task { await refreshSources() }
+        // Sleep kills audio capture: save the recording first.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleSleep() }
+        }
+        recoverInterrupted()
     }
 
     func refreshSources() async {
@@ -93,37 +112,159 @@ final class AppModel: ObservableObject {
             : newTitle.trimmingCharacters(in: .whitespaces)
         let meeting = Meeting(id: id, title: title, date: date, duration: 0, systemOffset: 0,
                               micOffset: 0, locale: localeID, status: "recording")
+        if let free = SegmentStore.freeSpace(at: Meeting.root), free < 500_000_000 {
+            errorMessage = "Not enough disk space to record (less than 500 MB free)."
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: meeting.folder, withIntermediateDirectories: true)
+            // Saved now with status "recording": if the app crashes or the Mac shuts down,
+            // the next launch finds it and recovers the saved segments.
+            try meeting.save()
             let source = sources.first { $0.id == selectedSource } ?? sources[0]
             try await recorder.start(source: source, folder: meeting.folder)
             currentMeeting = meeting
+            loadMeetings()
+            startWatchdog()
+            Notifier.requestPermission()
         } catch {
             try? FileManager.default.removeItem(at: meeting.folder)
             errorMessage = "Could not start recording: \(error.localizedDescription)\n\nCheck System Settings → Privacy & Security → Screen & System Audio Recording and Microphone."
         }
     }
 
-    func stopRecording() async {
-        guard var meeting = currentMeeting else { return }
+    /// Stops recording, saves it, then transcribes and summarizes.
+    /// `reason` is set when the app stopped on its own (silence, sleep, time limit, error).
+    func stopRecording(reason: String? = nil) async {
+        guard let meeting = currentMeeting else { return }
         currentMeeting = nil
-        do {
-            let result = try await recorder.stop()
-            meeting.duration = result.duration
-            meeting.systemOffset = result.systemOffset
-            meeting.micOffset = result.micOffset
-            meeting.status = "recorded"
-            try meeting.save()
-            newTitle = ""
-            loadMeetings()
-            selection = meeting.id
-            await process(meeting)
-        } catch {
-            errorMessage = error.localizedDescription
+        watchdog?.cancel()
+        watchdog = nil
+        silentFor = 0
+        let duration = await recorder.stop()
+        newTitle = ""
+        if let reason {
+            Notifier.post(title: "Recording saved", body: "\(meeting.title): \(reason)")
+        }
+        var m = meeting
+        m.duration = duration
+        try? m.save()
+        selection = m.id
+        enqueue(m)
+    }
+
+    /// Stop without processing (used when quitting). The next launch recovers and processes it.
+    func stopForQuit() async {
+        guard currentMeeting != nil else { return }
+        watchdog?.cancel()
+        await recorder.stop()
+        currentMeeting = nil
+    }
+
+    var isRecording: Bool { currentMeeting != nil }
+
+    private func handleSleep() {
+        guard currentMeeting != nil else { return }
+        // Close the open segments synchronously, before the Mac actually sleeps.
+        recorder.finalizeSegments()
+        Task { await stopRecording(reason: "stopped because the Mac went to sleep.") }
+    }
+
+    private func startWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, let started = self.recorder.startedAt, self.currentMeeting != nil else { return }
+                self.silentFor = self.recorder.secondsSinceSound()
+                let elapsed = Date().timeIntervalSince(started)
+
+                if let failure = self.recorder.failure {
+                    await self.stopRecording(reason: failure)
+                } else if self.autoStopSilenceMinutes > 0, self.silentFor >= Double(self.autoStopSilenceMinutes * 60) {
+                    await self.stopRecording(reason: "stopped after \(self.autoStopSilenceMinutes) min of silence.")
+                } else if self.maxRecordingHours > 0, elapsed >= Double(self.maxRecordingHours * 3600) {
+                    await self.stopRecording(reason: "stopped at the \(self.maxRecordingHours) h limit.")
+                } else if let free = SegmentStore.freeSpace(at: Meeting.root), free < 200_000_000 {
+                    await self.stopRecording(reason: "stopped because the disk is almost full.")
+                }
+            }
         }
     }
 
+    // MARK: Recovery
+
+    /// Meetings still marked "recording" were cut off by a crash, force quit or shutdown.
+    /// Their finished 1-minute segments are on disk: join them and process as usual.
+    private func recoverInterrupted() {
+        let interrupted = meetings.filter { $0.status == "recording" }
+        guard !interrupted.isEmpty else { return }
+        Notifier.post(title: "Recovered recordings",
+                      body: "\(interrupted.count) interrupted recording(s) were saved and are being processed.")
+        for m in interrupted.reversed() { enqueue(m) }
+    }
+
     // MARK: Processing
+
+    /// Process meetings one at a time, in the order they were queued.
+    private func enqueue(_ meeting: Meeting) {
+        queue.append(meeting)
+        guard !processing else { return }
+        processing = true
+        Task {
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                await finishRecording(next)
+            }
+            processing = false
+        }
+    }
+
+    /// Joins segments into me.m4a / others.m4a, then transcribes and summarizes.
+    private func finishRecording(_ meeting: Meeting) async {
+        var meeting = meeting
+        if SegmentStore.hasSegments(meeting.folder) {
+            busy = "Saving recording…"
+            let folder = meeting.folder
+            let result = await Task.detached { () -> (me: (offset: Double, duration: Double)?, others: (offset: Double, duration: Double)?, error: Error?) in
+                do {
+                    let me = try SegmentStore.merge(meetingFolder: folder, prefix: "me",
+                                                    into: folder.appendingPathComponent("me.m4a"))
+                    let others = try SegmentStore.merge(meetingFolder: folder, prefix: "others",
+                                                        into: folder.appendingPathComponent("others.m4a"))
+                    return (me, others, nil)
+                } catch {
+                    return (nil, nil, error)
+                }
+            }.value
+            busy = nil
+            if let error = result.error {
+                meeting.status = "error"
+                try? meeting.save()
+                errorMessage = "Couldn't save the recording: \(error.localizedDescription). The 1-minute parts are kept in the meeting folder."
+                loadMeetings()
+                return
+            }
+            if result.me == nil && result.others == nil {
+                meeting.status = "error"
+                try? meeting.save()
+                errorMessage = "\(meeting.title): no audio was recorded."
+                loadMeetings()
+                return
+            }
+            meeting.micOffset = result.me?.offset ?? 0
+            meeting.systemOffset = result.others?.offset ?? 0
+            let end = max((result.me?.offset ?? 0) + (result.me?.duration ?? 0),
+                          (result.others?.offset ?? 0) + (result.others?.duration ?? 0))
+            if meeting.duration <= 0 { meeting.duration = end }
+            // Both tracks are joined and readable: the parts are no longer needed.
+            try? FileManager.default.removeItem(at: SegmentStore.segmentsFolder(meeting.folder))
+        }
+        meeting.status = "recorded"
+        try? meeting.save()
+        loadMeetings()
+        await process(meeting)
+    }
 
     func process(_ meeting: Meeting) async {
         await transcribe(meeting)
@@ -191,6 +332,7 @@ final class AppModel: ObservableObject {
     }
 
     func delete(_ meeting: Meeting) {
+        guard meeting.id != currentMeeting?.id else { return }
         try? FileManager.default.trashItem(at: meeting.folder, resultingItemURL: nil)
         if selection == meeting.id { selection = nil }
         loadMeetings()
@@ -198,5 +340,20 @@ final class AppModel: ObservableObject {
 
     func reveal(_ meeting: Meeting) {
         NSWorkspace.shared.activateFileViewerSelecting([meeting.folder])
+    }
+}
+
+/// Local notifications for things that happen while the user isn't looking.
+enum Notifier {
+    static func requestPermission() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    static func post(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }

@@ -19,6 +19,7 @@
 - **Optional Claude summaries** for higher quality on long meetings (bring your own Anthropic API key).
 - Structured summary: TL;DR, key points, decisions, action items (checklist), open questions.
 - Works with Teams, Zoom, Meet, Slack huddles, or anything that plays audio.
+- **Hard to lose a recording**: audio is saved every minute, and recording stops and saves on its own (see [Safety](#safety)).
 - Everything is saved as plain files in `~/Documents/MeetingScribe/`.
 
 ## Requirements
@@ -69,12 +70,30 @@ Use the **⋯** menu on a meeting to re-transcribe, re-summarize, copy, or show 
 
 > **Tip:** Use headphones. With speakers, your mic also picks up the other participants, and their words appear twice in the transcript.
 
+## Safety
+
+Forgot to press Stop? Closed the lid? MeetingScribe keeps the audio anyway:
+
+| Situation | What happens |
+|---|---|
+| App crashes, force quit, power loss | Audio is written in 1-minute parts, so at most the last minute is lost. On next launch, the recording is recovered and processed. |
+| Mac goes to sleep | Recording stops and is saved before sleep, then processed. |
+| Meeting ended but you forgot to stop | Auto-stops after 5 min with no sound on either track (configurable). |
+| Very long recording | Auto-stops at 4 hours (configurable). |
+| You quit the app | Audio is saved first and processed on next launch. |
+| Audio device changes (AirPods, display) | Capture restarts automatically; the timeline stays correct. |
+| Disk almost full | Won't start below 500 MB free; stops and saves below 200 MB. |
+
+A red dot in the menu bar shows while recording, with a Stop button. You get a notification when recording stops on its own.
+
 ## Settings (⌘,)
 
 | Setting | Options |
 |---|---|
 | Summarize with | **Apple Intelligence** (free, on-device, default) or **Claude** (needs API key) |
 | Anthropic API key | Stored in your macOS Keychain. Get one at [console.anthropic.com](https://console.anthropic.com). |
+| Auto-stop after silence | Never, 2, 5 (default), 10, 15, 30 min |
+| Maximum recording length | No limit, 1–8 h (default 4 h) |
 | Meeting language | Any language supported by on-device speech recognition. The model downloads automatically. |
 
 ## How it works
@@ -88,7 +107,7 @@ ScreenCaptureKit ──┬─ system audio ─→ others.m4a ─┐
           Apple Intelligence (on-device)  or  Claude API → summary.md
 ```
 
-- **Recording**: one `SCStream` captures system audio and the microphone (macOS 15+ API), written as AAC.
+- **Recording**: one `SCStream` captures system audio and the microphone (macOS 15+ API). Each track is written as 1-minute AAC parts in `segments/`, named by their time offset. When recording stops they're joined into `me.m4a` and `others.m4a` (gaps filled with silence) and the parts are deleted.
 - **Transcription**: each track is transcribed separately, then segments are merged in time order and labeled "Me" / "Others".
 - **Summarization (on-device)**: the Apple model has a small context window, so long transcripts are summarized in chunks first, then the notes are combined into the final summary.
 - **Summarization (Claude)**: the full transcript goes to the Claude Messages API in one request.
@@ -123,7 +142,8 @@ Each meeting is a folder:
 Sources/MeetingScribe/
 ├── App.swift              SwiftUI views and settings
 ├── AppModel.swift         Meeting storage and the record → transcribe → summarize pipeline
-├── Recorder.swift         ScreenCaptureKit audio capture
+├── Recorder.swift         ScreenCaptureKit capture, 1-minute segments, auto-restart
+├── SegmentStore.swift     Joins segments into one file per track
 ├── Transcriber.swift      SpeechAnalyzer transcription and merging
 ├── LocalSummarizer.swift  Apple Intelligence summaries (chunked)
 └── Summarizer.swift       Claude API summaries and Keychain storage

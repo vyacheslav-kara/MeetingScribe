@@ -3,7 +3,9 @@ import SwiftUI
 
 @main
 struct MeetingScribeApp: App {
-    @StateObject private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var model = AppModel.shared
+    @StateObject private var recorder = AppModel.shared.recorder
 
     var body: some Scene {
         WindowGroup("MeetingScribe") {
@@ -14,6 +16,42 @@ struct MeetingScribeApp: App {
         }
         Settings {
             SettingsView().environmentObject(model)
+        }
+        // Red dot in the menu bar while recording, so it's hard to forget.
+        MenuBarExtra(isInserted: .constant(recorder.isRecording)) {
+            MenuBarContent().environmentObject(model).environmentObject(recorder)
+        } label: {
+            Image(systemName: "record.circle.fill")
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Quitting while recording: finalize the audio first, and process it on next launch.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let model = AppModel.shared
+        guard model.isRecording else { return .terminateNow }
+        Task { @MainActor in
+            await model.stopForQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
+struct MenuBarContent: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var recorder: Recorder
+
+    var body: some View {
+        if let start = recorder.startedAt {
+            Text("Recording since \(start.formatted(date: .omitted, time: .shortened))")
+        }
+        Button("Stop & Summarize") { Task { await model.stopRecording() } }
+        Divider()
+        Button("Open MeetingScribe") {
+            NSApp.activate()
+            NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
         }
     }
 }
@@ -96,7 +134,11 @@ struct RecordBar: View {
                     Text(Transcriber.timestamp(ctx.date.timeIntervalSince(start)))
                         .monospacedDigit().font(.title3)
                 }
-                Text("Recording you + other speakers").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Recording you + other speakers").foregroundStyle(.secondary)
+                    Text(safetyNote).font(.caption)
+                        .foregroundStyle(model.silentFor >= 60 ? .orange : .secondary)
+                }
                 Spacer()
                 Button {
                     Task { await model.stopRecording() }
@@ -126,6 +168,18 @@ struct RecordBar: View {
             }
         }
         .padding(12)
+    }
+
+    private var safetyNote: String {
+        let limit = model.autoStopSilenceMinutes
+        if limit > 0, model.silentFor >= 60 {
+            let left = max(0, Int((Double(limit * 60) - model.silentFor) / 60) + 1)
+            return "No sound for \(Int(model.silentFor / 60)) min · stops in about \(left) min"
+        }
+        var note = "Saved every minute"
+        if limit > 0 { note += " · stops after \(limit) min of silence" }
+        if recorder.restarts > 0 { note += " · reconnected \(recorder.restarts)×" }
+        return note
     }
 }
 
@@ -239,6 +293,18 @@ struct SettingsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+            }
+            Section("Safety") {
+                Picker("Auto-stop after silence", selection: $model.autoStopSilenceMinutes) {
+                    Text("Never").tag(0)
+                    ForEach([2, 5, 10, 15, 30], id: \.self) { Text("\($0) min").tag($0) }
+                }
+                Picker("Maximum recording length", selection: $model.maxRecordingHours) {
+                    Text("No limit").tag(0)
+                    ForEach([1, 2, 3, 4, 6, 8], id: \.self) { Text("\($0) h").tag($0) }
+                }
+                Text("Audio is saved every minute. Recording also stops and saves when the Mac goes to sleep or the app quits. Interrupted recordings are recovered on next launch.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Claude (optional)") {
                 SecureField("Anthropic API key", text: $apiKey)
