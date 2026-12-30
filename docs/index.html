@@ -43,6 +43,8 @@ h2 + p { margin-top: 18px; color: var(--soft); font-size: 1.12rem; }
 .hero { background: var(--band); color: #fff; padding-bottom: clamp(140px, 24vw, 330px); }
 nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
 nav a { color: #fff; text-decoration: none; }
+.navlinks { display: flex; gap: 26px; }
+@media (max-width: 480px) { .navlinks a + a { display: none; } }
 nav a:hover { text-decoration: underline; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; }
 .brand img { width: 38px; height: 38px; }
@@ -102,7 +104,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; justify-content: s
   <div class="wrap">
     <nav>
       <a class="brand" href="./"><img src="img/icon.png" alt="" width="38" height="38">MeetingScribe</a>
-      <a href="https://github.com/vyacheslav-kara/MeetingScribe">GitHub</a>
+      <span class="navlinks"><a href="https://buymeacoffee.com/vyacheslav.kara">Buy me a coffee</a><a href="https://github.com/vyacheslav-kara/MeetingScribe">GitHub</a></span>
     </nav>
     <h1>Meeting notes that stay on your Mac</h1>
     <p class="lead">MeetingScribe records your call, writes down who said what, and sums it up. Teams, Zoom, Meet, or anything else that plays sound.</p>
@@ -197,6 +199,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; justify-content: s
 
 <footer>
   <div class="wrap">
+    <span>MeetingScribe is free. If it helps you, <a href="https://buymeacoffee.com/vyacheslav.kara">buy me a coffee</a>.</span>
     <span>Open source under the <a href="https://github.com/vyacheslav-kara/MeetingScribe/blob/main/LICENSE">MIT license</a>.</span>
     <span>Found a problem? <a href="https://github.com/vyacheslav-kara/MeetingScribe/issues">Open an issue</a>.</span>
   </div>
