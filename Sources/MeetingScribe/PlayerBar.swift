@@ -117,12 +117,19 @@ final class MeetingPlayer: ObservableObject {
     }
 }
 
+/// A request to play from a time, e.g. a click in the transcript.
+struct PlaybackJump: Equatable {
+    let id = UUID() // so clicking the same time twice jumps twice
+    let time: Double
+}
+
 /// Play/pause, 15-second skips, and a volume waveform above a position slider for one meeting.
 struct PlayerBar: View {
     @EnvironmentObject var recorder: Recorder
     @StateObject private var player = MeetingPlayer()
     @State private var levels: Waveform.Levels?
     let meeting: Meeting
+    var jump: PlaybackJump?
 
     var body: some View {
         Group {
@@ -173,6 +180,11 @@ struct PlayerBar: View {
             }
         }
         .onChange(of: recorder.isRecording) { _, recording in if recording { player.pause() } }
+        .onChange(of: jump) { _, jump in
+            guard let jump, player.isReady, !recorder.isRecording else { return }
+            player.seek(to: jump.time)
+            player.play()
+        }
         .onDisappear { player.unload() }
     }
 

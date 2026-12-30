@@ -187,6 +187,7 @@ struct MeetingDetail: View {
     @EnvironmentObject var model: AppModel
     let meeting: Meeting
     @State private var tab = 0
+    @State private var jump: PlaybackJump?
 
     var body: some View {
         let summary = (try? String(contentsOf: meeting.summaryURL, encoding: .utf8))
@@ -213,14 +214,19 @@ struct MeetingDetail: View {
                 .menuStyle(.borderlessButton).frame(width: 40)
                 .disabled(model.busy != nil)
             }
-            PlayerBar(meeting: meeting).id(meeting.id)
+            PlayerBar(meeting: meeting, jump: jump).id(meeting.id)
             ScrollView {
                 Group {
                     if tab == 0 {
                         if let summary { MarkdownText(summary) }
                         else { Text(transcript == nil ? "Not transcribed yet." : "No summary yet. Use ⋯ → Re-summarize.").foregroundStyle(.secondary) }
                     } else {
-                        Text(transcript ?? "Not transcribed yet.").font(.body.monospaced())
+                        TranscriptText(text: transcript ?? "Not transcribed yet.")
+                            .environment(\.openURL, OpenURLAction { url in
+                                guard let time = TranscriptText.time(from: url) else { return .systemAction }
+                                jump = PlaybackJump(time: time)
+                                return .handled
+                            })
                     }
                 }
                 .textSelection(.enabled)
@@ -236,6 +242,38 @@ struct MeetingDetail: View {
         guard let s else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+/// The transcript, with each line's time as a link that plays the audio from there.
+/// One `Text`, so it can still be selected and copied across lines.
+struct TranscriptText: View {
+    let text: String
+
+    var body: some View {
+        Text(Self.linked(text)).font(.body.monospaced())
+    }
+
+    static func linked(_ text: String) -> AttributedString {
+        var result = AttributedString()
+        for (i, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if i > 0 { result += AttributedString("\n") }
+            guard let match = line.prefixMatch(of: #/\[(\d+):(\d\d):(\d\d)\]/#),
+                  let h = Int(match.1), let m = Int(match.2), let s = Int(match.3) else {
+                result += AttributedString(line)
+                continue
+            }
+            var stamp = AttributedString(match.0)
+            stamp.link = URL(string: "meetingscribe-time:\(h * 3600 + m * 60 + s)")
+            result += stamp
+            result += AttributedString(line[match.range.upperBound...])
+        }
+        return result
+    }
+
+    static func time(from url: URL) -> Double? {
+        guard url.scheme == "meetingscribe-time" else { return nil }
+        return Double(url.absoluteString.dropFirst("meetingscribe-time:".count))
     }
 }
 
