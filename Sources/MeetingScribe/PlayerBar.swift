@@ -134,39 +134,36 @@ struct PlayerBar: View {
     var body: some View {
         Group {
             if player.isReady {
-                HStack(spacing: 12) {
-                    button("Back 15 seconds", "gobackward.15") { player.seek(to: player.time - 15) }
-                    button(player.isPlaying ? "Pause" : "Play",
-                           player.isPlaying ? "pause.circle.fill" : "play.circle.fill") { player.toggle() }
-                        .font(.title)
-                    button("Forward 15 seconds", "goforward.15") { player.seek(to: player.time + 15) }
-                    Text(Transcriber.timestamp(player.time)).monospacedDigit()
-                    VStack(spacing: 2) {
-                        WaveformView(levels: levels?.bars(for: player.channel) ?? [], progress: player.time / player.duration) { position, done in
-                            player.isScrubbing = !done
-                            player.time = position * player.duration
-                            if done { player.seek(to: player.time) }
-                        }
-                        .frame(height: 44)
-                        .padding(.horizontal, 8) // line up with the travel of the slider's knob
-                        Slider(value: $player.time, in: 0...player.duration) { editing in
-                            player.isScrubbing = editing
-                            if !editing { player.seek(to: player.time) }
-                        }
-                        .accessibilityLabel("Playback position")
-                        .accessibilityValue(Transcriber.timestamp(player.time))
+                VStack(spacing: 6) {
+                    WaveformView(levels: levels, channel: shownChannel, progress: player.time / player.duration) { position, done in
+                        player.isScrubbing = !done
+                        player.time = position * player.duration
+                        if done { player.seek(to: player.time) }
                     }
-                    Text(Transcriber.timestamp(player.duration)).monospacedDigit().foregroundStyle(.secondary)
-                    if player.available.count > 1 {
-                        Picker("Listen to", selection: $player.channel) {
-                            ForEach(Channel.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
-                        .help("Choose whose voice to hear")
+                    .frame(height: 92)
+                    .padding(.horizontal, 8) // line up with the travel of the slider's knob
+                    Slider(value: $player.time, in: 0...player.duration) { editing in
+                        player.isScrubbing = editing
+                        if !editing { player.seek(to: player.time) }
                     }
+                    .tint(.white)
+                    .accessibilityLabel("Playback position")
+                    .accessibilityValue(Transcriber.timestamp(player.time))
+                    HStack(spacing: 16) {
+                        button(player.isPlaying ? "Pause" : "Play",
+                               player.isPlaying ? "pause.circle.fill" : "play.circle.fill", size: 38) { player.toggle() }
+                        button("Back 15 seconds", "gobackward.15", size: 19) { player.seek(to: player.time - 15) }
+                        button("Forward 15 seconds", "goforward.15", size: 19) { player.seek(to: player.time + 15) }
+                        Text("\(Text(Transcriber.timestamp(player.time)).fontWeight(.semibold)) \(Text("/ \(Transcriber.timestamp(player.duration))").foregroundStyle(.white.opacity(0.7)))")
+                            .monospacedDigit().lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                        if player.available.count > 1 { ChannelPicker(channel: $player.channel).fixedSize() }
+                    }
+                    .padding(.top, 2)
                 }
                 // Playing out loud would end up in the new recording through the mic.
                 .disabled(recorder.isRecording)
+                .opacity(recorder.isRecording ? 0.5 : 1)
                 .help(recorder.isRecording ? "Playback is off while recording" : "")
             } else {
                 Color.clear.frame(height: 0)
@@ -188,10 +185,46 @@ struct PlayerBar: View {
         .onDisappear { player.unload() }
     }
 
-    private func button(_ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon) }
-            .buttonStyle(.borderless)
+    /// With one readable track there is nothing to split: draw just that one.
+    private var shownChannel: Channel {
+        player.available.count == 1 ? player.available.first! : player.channel
+    }
+
+    private func button(_ label: String, _ icon: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: size)).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
             .help(label)
             .accessibilityLabel(label)
+    }
+}
+
+/// Whose voice to hear. Doubles as the waveform's colour key.
+private struct ChannelPicker: View {
+    @Binding var channel: Channel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            option(.both, [])
+            option(.me, [Theme.meOnBand])
+            option(.others, [Theme.othersOnBand])
+        }
+        .padding(3)
+        .background(.white.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Listen to")
+    }
+
+    private func option(_ value: Channel, _ dots: [Color]) -> some View {
+        Button { channel = value } label: {
+            HStack(spacing: 6) {
+                ForEach(dots, id: \.self) { Circle().fill($0).frame(width: 8, height: 8) }
+                Text(value.rawValue).fontWeight(.medium)
+            }
+            .padding(.horizontal, 12).frame(height: 26)
+            .background(.white.opacity(channel == value ? 0.22 : 0), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(channel == value ? .isSelected : [])
     }
 }

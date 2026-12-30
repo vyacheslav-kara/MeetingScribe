@@ -24,6 +24,8 @@ final class SegmentedTrackWriter {
     private(set) var segmentsWritten = 0
     /// Seconds since `hostStart` of the last buffer that wasn't silence.
     private(set) var lastSoundAt: Double = 0
+    /// Loudest buffer since the level display last read it.
+    var peakLevel: Float = 0
 
     init(folder: URL, prefix: String, hostStart: CMTime, segmentLength: Double) {
         self.folder = folder
@@ -75,7 +77,9 @@ final class SegmentedTrackWriter {
             try sampleBuffer.withAudioBufferList { abl, _ in
                 guard let pcm = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: abl.unsafePointer) else { return }
                 try file?.write(from: pcm)
-                if Self.rms(pcm) > 0.01 { // about -40 dBFS
+                let level = Self.rms(pcm)
+                peakLevel = max(peakLevel, level)
+                if level > 0.01 { // about -40 dBFS
                     lastSoundAt = CMTimeGetSeconds(CMTimeSubtract(pts, hostStart))
                 }
             }
@@ -268,6 +272,15 @@ final class Recorder: ObservableObject {
         let elapsed = Date().timeIntervalSince(startedAt)
         let last = queue.sync { max(output.system.lastSoundAt, output.mic.lastSoundAt) }
         return max(0, elapsed - last)
+    }
+
+    /// Loudness of each track since the last call, for the live display.
+    func takeLevels() -> (me: Float, others: Float) {
+        guard let output else { return (0, 0) }
+        return queue.sync {
+            defer { output.mic.peakLevel = 0; output.system.peakLevel = 0 }
+            return (output.mic.peakLevel, output.system.peakLevel)
+        }
     }
 
     /// Stops capture and finalizes all segments. Returns the wall-clock duration.

@@ -18,7 +18,8 @@
 - **On-device summaries** with Apple Intelligence (Foundation Models). Free, private, works offline.
 - **Optional Claude summaries** for higher quality on long meetings (bring your own Anthropic API key).
 - Structured summary: TL;DR, key points, decisions, action items (checklist), open questions.
-- **Built-in player**: listen to both sides of a meeting, or only you or the others, with a volume waveform, position slider and 15-second skips. Click a time in the transcript to play from there.
+- **Built-in player**: listen to both sides of a meeting, or only you or the others, with a waveform that shows who spoke when (you above the line, others below), a position slider and 15-second skips. Click a time in the transcript to play from there.
+- **Live levels while recording**: see at a glance that both your voice and the others are being heard.
 - Works with Teams, Zoom, Meet, Slack huddles, or anything that plays audio.
 - **Hard to lose a recording**: audio is saved every minute, and recording stops and saves on its own (see [Safety](#safety)).
 - Everything is saved as plain files in `~/Documents/MeetingScribe/`.
@@ -67,7 +68,7 @@ If you have an "Apple Development" signing identity, the build script uses it, s
 3. When the meeting ends, press **Stop & Summarize** (⌘.).
 4. The app transcribes both tracks, merges them by time, and writes the summary.
 
-Use the **⋯** menu on a meeting to re-transcribe, re-summarize, copy, or show the files in Finder.
+Use the **⋯** menu on a meeting to transcribe or summarize again, or show the files in Finder. **Copy** copies the summary or transcript, whichever is showing. Press ⌘F in a transcript to find words.
 
 > **Tip:** Use headphones. With speakers, your mic also picks up the other participants, and their words appear twice in the transcript.
 
@@ -93,8 +94,8 @@ A red dot in the menu bar shows while recording, with a Stop button. You get a n
 |---|---|
 | Summarize with | **Apple Intelligence** (free, on-device, default) or **Claude** (needs API key) |
 | Anthropic API key | Stored in your macOS Keychain. Get one at [console.anthropic.com](https://console.anthropic.com). |
-| Auto-stop after silence | Never, 2, 5 (default), 10, 15, 30 min |
-| Maximum recording length | No limit, 1–8 h (default 4 h) |
+| Stop after silence | Never, 2, 5 (default), 10, 15, 30 min |
+| Longest recording | No limit, 1–8 h (default 4 h) |
 | Meeting language | Any language supported by on-device speech recognition. The model downloads automatically. |
 
 ## How it works
@@ -141,7 +142,14 @@ Each meeting is a folder:
 
 ```
 Sources/MeetingScribe/
-├── App.swift              SwiftUI views and settings
+├── App.swift              App, window and menu bar item
+├── Theme.swift            Colors and shared styles
+├── Sidebar.swift          Meeting list and recording controls
+├── LiveView.swift         Screen shown while recording, with live levels
+├── MeetingDetail.swift    A meeting's header, player and tabs
+├── SummaryView.swift      Summary laid out as sections
+├── TranscriptView.swift   Transcript with clickable times
+├── SettingsView.swift     Settings window
 ├── AppModel.swift         Meeting storage and the record → transcribe → summarize pipeline
 ├── Recorder.swift         ScreenCaptureKit capture, 1-minute segments, auto-restart
 ├── PlayerBar.swift        Playback of both tracks, with slider

@@ -79,9 +79,11 @@ enum Waveform {
     }
 }
 
-/// Bars showing volume; the played part is highlighted. Click or drag to move.
+/// Volume bars; the played part is bright. With both voices, you are above the line and the
+/// others below it, so it shows who spoke when. Click or drag to move.
 struct WaveformView: View {
-    let levels: [Float]
+    let levels: Waveform.Levels?
+    let channel: Channel
     let progress: Double // 0...1
     /// Called with a position 0...1; `done` is true when the click or drag ends.
     let onScrub: (_ position: Double, _ done: Bool) -> Void
@@ -89,20 +91,25 @@ struct WaveformView: View {
     var body: some View {
         GeometryReader { geo in
             Canvas { ctx, size in
-                let step: CGFloat = 3
-                let bars = max(1, Int(size.width / step))
-                for i in 0..<bars {
-                    var level: Float = 0
-                    if !levels.isEmpty {
-                        let from = i * levels.count / bars
-                        let to = min(levels.count, max(from + 1, (i + 1) * levels.count / bars))
-                        level = levels[from..<to].reduce(0, +) / Float(to - from)
+                let step: CGFloat = 4
+                let count = max(1, Int(size.width / step))
+                let me = bars(.me, count), others = bars(.others, count)
+                let middle = size.height / 2
+                for i in 0..<count {
+                    let opacity = (Double(i) + 0.5) / Double(count) <= progress ? 1 : 0.48
+                    func bar(_ y: CGFloat, _ height: CGFloat, _ color: Color) {
+                        let rect = CGRect(x: CGFloat(i) * step, y: y, width: 2.5, height: height)
+                        ctx.fill(Path(roundedRect: rect, cornerRadius: 1.25), with: .color(color.opacity(opacity)))
                     }
-                    let height = max(2, CGFloat(level) * size.height)
-                    let rect = CGRect(x: CGFloat(i) * step, y: (size.height - height) / 2, width: 2, height: height)
-                    let played = (Double(i) + 0.5) / Double(bars) <= progress
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1),
-                             with: played ? .color(.accentColor) : .color(.secondary.opacity(0.45)))
+                    switch channel {
+                    case .both:
+                        let up = max(1.5, me[i] * (middle - 1.5)), down = max(1.5, others[i] * (middle - 1.5))
+                        bar(middle - 1 - up, up, Theme.meOnBand)
+                        bar(middle + 1, down, Theme.othersOnBand)
+                    case .me, .others:
+                        let height = max(2, (channel == .me ? me : others)[i] * size.height)
+                        bar(middle - height / 2, height, channel == .me ? Theme.meOnBand : Theme.othersOnBand)
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -111,6 +118,16 @@ struct WaveformView: View {
                 .onEnded { onScrub(position($0.location.x, geo.size.width), true) })
         }
         .accessibilityHidden(true) // the slider below does the same job
+    }
+
+    /// One track's loudness averaged into `count` bars.
+    private func bars(_ channel: Channel, _ count: Int) -> [CGFloat] {
+        guard let all = levels?.bars(for: channel), !all.isEmpty else { return Array(repeating: 0, count: count) }
+        return (0..<count).map { i in
+            let from = i * all.count / count
+            let to = min(all.count, max(from + 1, (i + 1) * all.count / count))
+            return CGFloat(all[from..<to].reduce(0, +) / Float(to - from))
+        }
     }
 
     private func position(_ x: CGFloat, _ width: CGFloat) -> Double {

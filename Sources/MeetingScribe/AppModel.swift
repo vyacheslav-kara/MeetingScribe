@@ -38,8 +38,8 @@ enum SummaryEngine: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .apple: "Apple Intelligence — free, on-device"
-        case .claude: "Claude — best quality, needs API key"
+        case .apple: "Apple Intelligence (free)"
+        case .claude: "Claude (needs API key)"
         }
     }
 }
@@ -72,6 +72,7 @@ final class AppModel: ObservableObject {
 
     private init() {
         loadMeetings()
+        selection = meetings.first?.id
         Task { await refreshSources() }
         // Sleep kills audio capture: save the recording first.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -125,6 +126,7 @@ final class AppModel: ObservableObject {
             try await recorder.start(source: source, folder: meeting.folder)
             currentMeeting = meeting
             loadMeetings()
+            selection = meeting.id
             startWatchdog()
             Notifier.requestPermission()
         } catch {
