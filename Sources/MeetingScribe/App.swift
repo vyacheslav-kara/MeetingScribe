@@ -213,6 +213,7 @@ struct MeetingDetail: View {
                 .menuStyle(.borderlessButton).frame(width: 40)
                 .disabled(model.busy != nil)
             }
+            PlayerBar(meeting: meeting).id(meeting.id)
             ScrollView {
                 Group {
                     if tab == 0 {
@@ -226,9 +227,9 @@ struct MeetingDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
             }
+            .id(meeting.id + meeting.status) // not on the player: it keeps playing while a summary finishes
         }
         .padding(16)
-        .id(meeting.id + meeting.status)
     }
 
     private func copy(_ s: String?) {

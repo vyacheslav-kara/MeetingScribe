@@ -18,6 +18,7 @@
 - **On-device summaries** with Apple Intelligence (Foundation Models). Free, private, works offline.
 - **Optional Claude summaries** for higher quality on long meetings (bring your own Anthropic API key).
 - Structured summary: TL;DR, key points, decisions, action items (checklist), open questions.
+- **Built-in player**: listen to both sides of a meeting, or only you or the others, with a volume waveform, position slider and 15-second skips.
 - Works with Teams, Zoom, Meet, Slack huddles, or anything that plays audio.
 - **Hard to lose a recording**: audio is saved every minute, and recording stops and saves on its own (see [Safety](#safety)).
 - Everything is saved as plain files in `~/Documents/MeetingScribe/`.
@@ -143,6 +144,8 @@ Sources/MeetingScribe/
 ├── App.swift              SwiftUI views and settings
 ├── AppModel.swift         Meeting storage and the record → transcribe → summarize pipeline
 ├── Recorder.swift         ScreenCaptureKit capture, 1-minute segments, auto-restart
+├── PlayerBar.swift        Playback of both tracks, with slider
+├── Waveform.swift         Volume waveform shown above the slider
 ├── SegmentStore.swift     Joins segments into one file per track
 ├── Transcriber.swift      SpeechAnalyzer transcription and merging
 ├── LocalSummarizer.swift  Apple Intelligence summaries (chunked)

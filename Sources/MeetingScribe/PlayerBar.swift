@@ -1,0 +1,185 @@
+import AVFoundation
+import SwiftUI
+
+/// Which side of the meeting to listen to.
+enum Channel: String, CaseIterable, Identifiable {
+    case both = "Both", me = "Me", others = "Others"
+    var id: String { rawValue }
+}
+
+/// Plays a meeting's two tracks (me + others) together, lined up by their recorded offsets.
+@MainActor
+final class MeetingPlayer: ObservableObject {
+    @Published private(set) var isReady = false
+    @Published private(set) var isPlaying = false
+    @Published private(set) var duration: Double = 0
+    @Published var time: Double = 0
+    /// True while the user drags the slider, so playback updates don't fight the drag.
+    @Published var isScrubbing = false
+    /// The other track is muted, so switching mid-playback keeps the position.
+    @Published var channel: Channel = .both { didSet { applyChannel() } }
+    /// Tracks that could be read. The channel choice only makes sense with both.
+    @Published private(set) var available: Set<Channel> = []
+
+    private let player = AVPlayer()
+    private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
+    private var tracks: [Channel: CMPersistentTrackID] = [:]
+
+    func load(_ meeting: Meeting) async {
+        guard !isReady else { return }
+        let composition = AVMutableComposition()
+        var loaded: [Channel: CMPersistentTrackID] = [:]
+        for (channel, name, offset) in [(Channel.me, "me.m4a", meeting.micOffset),
+                                        (Channel.others, "others.m4a", meeting.systemOffset)] {
+            // A track may be missing or unreadable; play whichever ones work.
+            let asset = AVURLAsset(url: meeting.folder.appendingPathComponent(name))
+            guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let range = try? await source.load(.timeRange),
+                  let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { continue }
+            do {
+                try track.insertTimeRange(range, of: source, at: CMTime(seconds: offset, preferredTimescale: 48_000))
+                loaded[channel] = track.trackID
+            } catch {
+                composition.removeTrack(track)
+            }
+        }
+        let total = composition.duration.seconds
+        guard !Task.isCancelled, !isReady, total.isFinite, total > 0 else { return }
+
+        let item = AVPlayerItem(asset: composition)
+        player.replaceCurrentItem(with: item)
+        tracks = loaded
+        available = Set(loaded.keys)
+        applyChannel()
+        duration = total
+        isReady = true
+
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 5), queue: .main
+        ) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, self.isPlaying, !self.isScrubbing else { return }
+                self.time = min(t.seconds, self.duration)
+            }
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isPlaying = false
+                if !self.isScrubbing { self.time = self.duration }
+            }
+        }
+    }
+
+    private func applyChannel() {
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = tracks.map { track, id in
+            let parameters = AVMutableAudioMixInputParameters()
+            parameters.trackID = id
+            parameters.setVolume(channel == .both || channel == track ? 1 : 0, at: .zero)
+            return parameters
+        }
+        player.currentItem?.audioMix = mix
+    }
+
+    func toggle() { isPlaying ? pause() : play() }
+
+    func play() {
+        guard isReady else { return }
+        if time >= duration - 0.1 { seek(to: 0) } // at the end: start over
+        player.play()
+        isPlaying = true
+    }
+
+    func pause() {
+        player.pause()
+        isPlaying = false
+    }
+
+    func seek(to seconds: Double) {
+        time = min(max(0, seconds), duration)
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func unload() {
+        pause()
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        timeObserver = nil
+        endObserver = nil
+        player.replaceCurrentItem(with: nil)
+        isReady = false
+        time = 0
+    }
+}
+
+/// Play/pause, 15-second skips, and a volume waveform above a position slider for one meeting.
+struct PlayerBar: View {
+    @EnvironmentObject var recorder: Recorder
+    @StateObject private var player = MeetingPlayer()
+    @State private var levels: Waveform.Levels?
+    let meeting: Meeting
+
+    var body: some View {
+        Group {
+            if player.isReady {
+                HStack(spacing: 12) {
+                    button("Back 15 seconds", "gobackward.15") { player.seek(to: player.time - 15) }
+                    button(player.isPlaying ? "Pause" : "Play",
+                           player.isPlaying ? "pause.circle.fill" : "play.circle.fill") { player.toggle() }
+                        .font(.title)
+                    button("Forward 15 seconds", "goforward.15") { player.seek(to: player.time + 15) }
+                    Text(Transcriber.timestamp(player.time)).monospacedDigit()
+                    VStack(spacing: 2) {
+                        WaveformView(levels: levels?.bars(for: player.channel) ?? [], progress: player.time / player.duration) { position, done in
+                            player.isScrubbing = !done
+                            player.time = position * player.duration
+                            if done { player.seek(to: player.time) }
+                        }
+                        .frame(height: 44)
+                        .padding(.horizontal, 8) // line up with the travel of the slider's knob
+                        Slider(value: $player.time, in: 0...player.duration) { editing in
+                            player.isScrubbing = editing
+                            if !editing { player.seek(to: player.time) }
+                        }
+                        .accessibilityLabel("Playback position")
+                        .accessibilityValue(Transcriber.timestamp(player.time))
+                    }
+                    Text(Transcriber.timestamp(player.duration)).monospacedDigit().foregroundStyle(.secondary)
+                    if player.available.count > 1 {
+                        Picker("Listen to", selection: $player.channel) {
+                            ForEach(Channel.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .help("Choose whose voice to hear")
+                    }
+                }
+                // Playing out loud would end up in the new recording through the mic.
+                .disabled(recorder.isRecording)
+                .help(recorder.isRecording ? "Playback is off while recording" : "")
+            } else {
+                Color.clear.frame(height: 0)
+            }
+        }
+        // Reloads when status changes, e.g. once a recovered recording has been joined.
+        .task(id: meeting.status) {
+            await player.load(meeting)
+            if player.isReady, levels == nil {
+                levels = await Waveform.load(for: meeting, duration: player.duration)
+            }
+        }
+        .onChange(of: recorder.isRecording) { _, recording in if recording { player.pause() } }
+        .onDisappear { player.unload() }
+    }
+
+    private func button(_ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon) }
+            .buttonStyle(.borderless)
+            .help(label)
+            .accessibilityLabel(label)
+    }
+}
