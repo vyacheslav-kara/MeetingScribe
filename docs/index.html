@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeetingScribe: meeting notes that stay on your Mac</title>
+<meta name="description" content="Free, open source Mac app that records Teams, Zoom and Meet calls, transcribes them and writes a summary, all on your Mac.">
+<meta property="og:title" content="MeetingScribe">
+<meta property="og:description" content="Records your calls, transcribes them and writes a summary, all on your Mac. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://vyacheslav-kara.github.io/MeetingScribe/">
+<meta property="og:image" content="https://vyacheslav-kara.github.io/MeetingScribe/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://vyacheslav-kara.github.io/MeetingScribe/">
+<link rel="icon" href="img/icon.png">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#2f2477">
+<style>
+:root {
+  --band: #2f2477; --ground: #fff; --raised: #f3f1fb; --ink: #1d1838; --soft: #5b5576; --line: #dcd8ec;
+  --me: #5b3fd1; --others: #0b7280; --me-band: #cfc4ff; --others-band: #74dde5; --record: #d9252f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --band: #251c60; --ground: #14121f; --raised: #1f1b33; --ink: #eeecf8; --soft: #aca6c6; --line: #342e52;
+    --me: #a896ff; --others: #62d2dc; --record: #e5383f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 18px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--me); text-underline-offset: .18em; }
+:focus-visible { outline: 3px solid var(--others-band); outline-offset: 3px; border-radius: 6px; }
+.wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+h1, h2 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif; font-weight: 750; letter-spacing: -.025em; line-height: 1.08; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.6rem, 7vw, 5rem); max-width: 13ch; }
+h2 { font-size: clamp(1.9rem, 4vw, 2.9rem); max-width: 20ch; }
+h3 { font-size: 1.12rem; margin: 0 0 4px; }
+p { margin: 0; max-width: 62ch; text-wrap: pretty; }
+h2 + p { margin-top: 18px; color: var(--soft); font-size: 1.12rem; }
+
+/* Hero */
+.hero { background: var(--band); color: #fff; padding-bottom: clamp(140px, 24vw, 330px); }
+nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+nav a { color: #fff; text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.brand img { width: 38px; height: 38px; }
+.hero h1 { margin-top: clamp(32px, 6vw, 72px); }
+.hero .lead { margin-top: 24px; font-size: clamp(1.1rem, 2vw, 1.35rem); line-height: 1.5; max-width: 48ch; color: #dcd6fb; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 34px; }
+.button { display: inline-block; background: #fff; color: #2f2477; font-weight: 650; padding: 14px 26px; border-radius: 12px; text-decoration: none; }
+.button:hover { background: #e7e1ff; }
+.get span { color: #dcd6fb; font-size: 1rem; }
+.shot { border-radius: 14px; overflow: hidden; box-shadow: 0 1px 0 rgb(255 255 255 / .15) inset, 0 28px 70px -20px rgb(20 12 60 / .55); }
+.lift { margin-top: calc(-1 * clamp(100px, 20vw, 270px)); }
+
+section { padding-top: clamp(80px, 11vw, 150px); }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
+
+/* Echo demo */
+.echo { margin-top: 40px; background: var(--band); color: #fff; border-radius: 20px; padding: clamp(20px, 3.4vw, 40px); }
+.switch { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: rgb(255 255 255 / .13); }
+.switch button { font: inherit; font-size: 1rem; font-weight: 550; color: #fff; background: none; border: 0; border-radius: 999px; padding: 8px 18px; cursor: pointer; }
+.switch button[aria-pressed=true] { background: rgb(255 255 255 / .24); }
+canvas { display: block; width: 100%; height: 132px; margin: 26px 0 18px; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines li { display: grid; grid-template-columns: 78px 1fr; gap: 14px; padding: 5px 0; }
+.lines b { color: var(--others-band); font-weight: 650; }
+.lines .me b { color: var(--me-band); }
+.lines .copy { transition: opacity .3s; }
+.clean .lines .copy { opacity: .42; text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Safety */
+dl { margin: 40px 0 0; border-top: 1px solid var(--line); }
+dl div { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 4px 32px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+dt { font-weight: 650; }
+dd { margin: 0; color: var(--soft); }
+
+/* Install */
+.install { margin-top: clamp(80px, 11vw, 150px); padding-block: clamp(64px, 8vw, 110px); background: var(--raised); }
+.steps { margin: 34px 0 0; padding-left: 1.3em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 66ch; }
+.steps li::marker { font-weight: 700; color: var(--me); }
+pre { margin: 12px 0 0; background: var(--band); color: #fff; padding: 14px 18px; border-radius: 10px; overflow-x: auto; font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.install .button { background: var(--me); color: var(--ground); margin-top: 34px; }
+.install .button:hover { filter: brightness(1.12); }
+.need { color: var(--soft); margin-top: 18px; }
+footer { padding: 34px 0 48px; color: var(--soft); font-size: 1rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; justify-content: space-between; }
+@media (max-width: 760px) {
+  body { font-size: 17px; }
+  .pair, dl div { grid-template-columns: minmax(0, 1fr); }
+  .lines li { grid-template-columns: 1fr; gap: 0; padding: 7px 0; }
+  .shot { border-radius: 9px; }
+  canvas { height: 100px; }
+}
+@media (prefers-reduced-motion: reduce) { .lines .copy { transition: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="./"><img src="img/icon.png" alt="" width="38" height="38">MeetingScribe</a>
+      <a href="https://github.com/vyacheslav-kara/MeetingScribe">GitHub</a>
+    </nav>
+    <h1>Meeting notes that stay on your Mac</h1>
+    <p class="lead">MeetingScribe records your call, writes down who said what, and sums it up. Teams, Zoom, Meet, or anything else that plays sound.</p>
+    <div class="get">
+      <a class="button" href="https://github.com/vyacheslav-kara/MeetingScribe/releases/latest/download/MeetingScribe.zip">Download for Mac</a>
+      <span>Free and open source. Needs macOS 26.</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap lift">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="img/summary-dark.webp">
+      <img class="shot" src="img/summary-light.webp" width="1770" height="1110" alt="A meeting in MeetingScribe: a waveform with your voice above the line and the others below, then the summary with key points, decisions and action items.">
+    </picture>
+  </div>
+
+  <section class="wrap pair">
+    <div>
+      <h2>See that it hears everyone</h2>
+      <p>Press Record when the call starts. You and the others get a level each, so you know both sides are being captured. No bot joins your meeting. When you stop, the transcript and summary are written for you.</p>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="img/live-dark.webp">
+      <img class="shot" src="img/live-light.webp" width="1770" height="1110" loading="lazy" alt="The recording screen: a large timer, with one live level for you and one for the others.">
+    </picture>
+  </section>
+
+  <section class="wrap">
+    <h2>No headphones? No double lines</h2>
+    <p>On speakers, your mic hears everyone else too, and their words would show up again as yours. MeetingScribe knows what your speakers played, so it takes that sound back out of your mic track.</p>
+    <div class="echo" id="echo">
+      <div class="switch" role="group" aria-label="Microphone track">
+        <button type="button" aria-pressed="true" data-clean="0">Mic as recorded</button>
+        <button type="button" aria-pressed="false" data-clean="1">Cleaned</button>
+      </div>
+      <canvas id="wave" role="img" aria-label="Waveform with your mic above the line and the others below. As recorded, the mic repeats the others. Cleaned, it only shows you."></canvas>
+      <ul class="lines">
+        <li><b>Others</b><span>So the big question is what we launch with. Pickup, delivery, or both?</span></li>
+        <li class="me copy"><b>Me</b><span>So the big question is what we launch with. Pickup, delivery, or both?</span></li>
+        <li class="me"><b>Me</b><span>I’d start with pickup only. We don’t have a driver until spring.</span></li>
+        <li><b>Others</b><span>Agreed. Omar, does that work for the kitchen?</span></li>
+        <li class="me copy"><b>Me</b><span>Agreed. Omar, does that work for the kitchen?</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="wrap pair">
+    <div>
+      <h2>Click a time, hear the moment</h2>
+      <p>Not sure what someone meant? Click the time beside the line and the recording plays from there. Listen to everyone, only yourself, or only the others.</p>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="img/transcript-dark.webp">
+      <img class="shot" src="img/transcript-light.webp" width="1770" height="1110" loading="lazy" alt="A transcript with a clickable time, the speaker, and what was said on each line.">
+    </picture>
+  </section>
+
+  <section class="wrap">
+    <h2>Hard to lose a recording</h2>
+    <p>Audio is saved every minute, so a bad moment costs you a minute at most.</p>
+    <dl>
+      <div><dt>You forget to press Stop</dt><dd>Recording stops after 5 minutes of silence. You can change that.</dd></div>
+      <div><dt>Your Mac goes to sleep</dt><dd>The recording is saved first, then written up.</dd></div>
+      <div><dt>The app crashes or power fails</dt><dd>What was saved is recovered the next time you open the app.</dd></div>
+      <div><dt>You switch to AirPods mid-call</dt><dd>Recording picks up again by itself.</dd></div>
+      <div><dt>The disk is nearly full</dt><dd>Recording stops and saves before space runs out.</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap">
+    <h2>Private unless you decide otherwise</h2>
+    <p>Speech recognition and summaries run on your Mac, with no account. Each meeting is a folder of ordinary audio and text files in Documents. For more detailed summaries of long meetings you can use Claude with your own API key. Then the transcript is sent to Anthropic, but never the audio.</p>
+  </section>
+
+  <div class="install" id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <ol class="steps">
+        <li>Download the app, unzip it and move it to Applications.</li>
+        <li>macOS will block the first launch, because the app isn’t notarized by Apple. To allow it, run this in Terminal:
+          <pre tabindex="0"><code>xattr -dr com.apple.quarantine /Applications/MeetingScribe.app</code></pre></li>
+        <li>Open it and allow the microphone and system audio when asked. No video is saved.</li>
+      </ol>
+      <a class="button" href="https://github.com/vyacheslav-kara/MeetingScribe/releases/latest/download/MeetingScribe.zip">Download for Mac</a>
+      <p class="need">Needs macOS 26, with Apple Intelligence turned on for free summaries. You can also <a href="https://github.com/vyacheslav-kara/MeetingScribe#build-from-source">build it from source</a>.</p>
+      <p class="need">Recording laws differ from place to place. Tell people you’re recording, and get their consent where it’s required.</p>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Open source under the <a href="https://github.com/vyacheslav-kara/MeetingScribe/blob/main/LICENSE">MIT license</a>.</span>
+    <span>Found a problem? <a href="https://github.com/vyacheslav-kara/MeetingScribe/issues">Open an issue</a>.</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const box = document.getElementById('echo'), canvas = document.getElementById('wave');
+  // Who speaks when, as shares of the width; matches the lines below the waveform.
+  const turns = [['others', 0, .36], ['me', .39, .66], ['others', .69, 1]];
+  let clean = 0, shown = 0, frame;
+  const loud = (x, seed) => .3 + .7 * Math.abs(Math.sin(x * 61 + seed) * Math.sin(x * 23 + seed * 2));
+  function draw() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, d = window.devicePixelRatio || 1;
+    canvas.width = w * d; canvas.height = h * d;
+    const c = canvas.getContext('2d'); c.scale(d, d);
+    const mid = h / 2, step = 6;
+    for (let i = 0; i < Math.floor(w / step); i++) {
+      const x = i * step / w, turn = turns.find(t => x >= t[1] && x < t[2]);
+      const others = turn && turn[0] === 'others' ? loud(x, 1) : 0;
+      const me = turn && turn[0] === 'me' ? loud(x, 4) : others * .8 * (1 - shown);
+      const up = Math.max(2, me * (mid - 3)), down = Math.max(2, others * (mid - 3));
+      c.fillStyle = '#cfc4ff'; c.beginPath(); c.roundRect(i * step, mid - 1.5 - up, 3.5, up, 1.75); c.fill();
+      c.fillStyle = '#74dde5'; c.beginPath(); c.roundRect(i * step, mid + 1.5, 3.5, down, 1.75); c.fill();
+    }
+  }
+  function settle() {
+    shown += (clean - shown) * .16;
+    if (Math.abs(clean - shown) < .01) shown = clean; else frame = requestAnimationFrame(settle);
+    draw();
+  }
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    clean = +b.dataset.clean;
+    box.classList.toggle('clean', !!clean);
+    box.querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b));
+    cancelAnimationFrame(frame);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { shown = clean; draw(); } else settle();
+  }));
+  new ResizeObserver(draw).observe(canvas);
+})();
+</script>
+</body>
+</html>
