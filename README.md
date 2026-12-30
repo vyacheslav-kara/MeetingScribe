@@ -9,6 +9,15 @@
   <b>Free and on-device by default</b>. No account, no cloud, no subscription.
 </p>
 
+<p align="center">
+  <a href="https://vyacheslav-kara.github.io/MeetingScribe/">Website</a> ·
+  <a href="../../releases/latest">Download</a>
+</p>
+
+<p align="center">
+  <img src="docs/img/summary-light.webp" alt="A meeting in MeetingScribe, with waveform, summary and action items">
+</p>
+
 ---
 
 ## Features
