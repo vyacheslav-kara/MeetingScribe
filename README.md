@@ -46,10 +46,7 @@
 
 1. Download `MeetingScribe.zip` from the [latest release](../../releases/latest).
 2. Unzip it and move `MeetingScribe.app` to `/Applications`.
-3. The app isn't notarized, so macOS blocks it on first launch. Either right-click the app → **Open**, or run:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/MeetingScribe.app
-   ```
+3. Open it. The app is signed and notarized by Apple, so macOS only asks you to confirm the first launch.
 
 ### Build from source
 
@@ -67,7 +64,9 @@ Other options:
 | `./build.sh install` | Build and install to `/Applications` |
 | `./build.sh package` | Build and create `build/MeetingScribe.zip` for distribution |
 
-If you have an "Apple Development" signing identity, the build script uses it, so macOS remembers the app's permissions across rebuilds. Otherwise it signs ad-hoc.
+The build script signs with your "Developer ID Application" certificate if you have one, or else "Apple Development", so macOS remembers the app's permissions across rebuilds. Otherwise it signs ad-hoc.
+
+With a Developer ID, `package` also notarizes the app. Save your login once with `xcrun notarytool store-credentials "MeetingScribe"`.
 
 ## Usage
 

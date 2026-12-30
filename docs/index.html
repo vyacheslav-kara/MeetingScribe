@@ -82,7 +82,6 @@ dd { margin: 0; color: var(--soft); }
 .install { margin-top: clamp(80px, 11vw, 150px); padding-block: clamp(64px, 8vw, 110px); background: var(--raised); }
 .steps { margin: 34px 0 0; padding-left: 1.3em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 66ch; }
 .steps li::marker { font-weight: 700; color: var(--me); }
-pre { margin: 12px 0 0; background: var(--band); color: #fff; padding: 14px 18px; border-radius: 10px; overflow-x: auto; font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .install .button { background: var(--me); color: var(--ground); }
 .install .button:hover { filter: brightness(1.12); }
 .button.coffee, .install .button.coffee { background: #ffdd00; color: #1c1633; }
@@ -188,9 +187,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; justify-content: s
       <h2>Install</h2>
       <ol class="steps">
         <li>Download the app, unzip it and move it to Applications.</li>
-        <li>macOS will block the first launch, because the app isn’t notarized by Apple. To allow it, run this in Terminal:
-          <pre tabindex="0"><code>xattr -dr com.apple.quarantine /Applications/MeetingScribe.app</code></pre></li>
-        <li>Open it and allow the microphone and system audio when asked. No video is saved.</li>
+        <li>Open it. The first time, macOS asks you to confirm, because the app came from the internet.</li>
+        <li>Allow the microphone and system audio when asked. No video is saved.</li>
       </ol>
       <div class="get">
         <a class="button" href="https://github.com/vyacheslav-kara/MeetingScribe/releases/latest/download/MeetingScribe.zip">Download for Mac</a>
