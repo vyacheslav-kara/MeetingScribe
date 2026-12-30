@@ -133,13 +133,13 @@ private struct SectionView: View {
         case .subheading(let text):
             inline(text).font(.headline).padding(.top, 6)
         case .paragraph(let text):
-            inline(text)
+            inline(text).fixedSize(horizontal: false, vertical: true)
         case .bullet(let text, _) where isNone(text), .task(let text, _) where isNone(text):
             Text("None").foregroundStyle(.secondary)
         case .bullet(let text, let indent):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Circle().fill(Theme.accent).frame(width: 5, height: 5).offset(y: -4)
-                inline(text)
+                inline(text).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, CGFloat(indent) * 16)
         case .task(let text, let done):
@@ -148,7 +148,7 @@ private struct SectionView: View {
                 Image(systemName: done ? "checkmark.square.fill" : "square").foregroundStyle(Theme.accent)
                     .accessibilityLabel(done ? "Done" : "To do")
                 VStack(alignment: .leading, spacing: 2) {
-                    inline(item.text)
+                    inline(item.text).fixedSize(horizontal: false, vertical: true)
                     if let owner = item.owner {
                         let due = Text(item.due.map { " · \($0)" } ?? "").foregroundStyle(.secondary)
                         Text("\(Text(owner).foregroundStyle(owner == "Me" ? Theme.me : Theme.others).fontWeight(.semibold))\(due)")

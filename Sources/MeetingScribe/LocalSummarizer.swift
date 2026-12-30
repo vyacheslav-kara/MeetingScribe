@@ -30,18 +30,26 @@ enum LocalSummarizer {
         // 1. Map: condense each chunk into notes.
         var notes = chunk(transcript, size: chunkChars)
         var round = 0
+        var skipped = false
         while notes.count > 1 || (round == 0 && transcript.count > chunkChars) {
             round += 1
             var condensed: [String] = []
+            var declined = 0
             for (i, part) in notes.enumerated() {
                 await progress("Summarizing on-device… part \(i + 1) of \(notes.count)")
-                condensed.append(try await ask(
-                    instructions: notesInstructions,
-                    prompt: round == 1
-                        ? "Transcript excerpt:\n\(part)"
-                        : "Notes from consecutive parts of one meeting:\n\(part)"
-                ))
+                do {
+                    condensed.append(try await ask(
+                        instructions: notesInstructions,
+                        prompt: round == 1
+                            ? "Transcript excerpt:\n\(part)"
+                            : "Notes from consecutive parts of one meeting:\n\(part)"
+                    ))
+                } catch is Declined {
+                    declined += 1 // one refused part shouldn't cost the whole summary
+                }
             }
+            if condensed.isEmpty { throw Declined() }
+            skipped = skipped || declined > 0
             notes = chunk(condensed.joined(separator: "\n\n"), size: chunkChars)
             if round > 4 { break } // safety
         }
@@ -50,23 +58,33 @@ enum LocalSummarizer {
         await progress("Writing summary on-device…")
         let material = notes.first ?? ""
         let label = round == 0 ? "Transcript" : "Meeting notes"
-        return try await ask(
+        let summary = try await ask(
             instructions: summaryInstructions,
             prompt: "Meeting title: \(title)\n\n\(label):\n\(material)"
         )
+        return skipped ? summary + "\n\n## Note\nApple Intelligence declined part of this meeting, so something may be missing." : summary
     }
+
+    /// The model's safety filter refused the text.
+    private struct Declined: LocalizedError {
+        var errorDescription: String? { "Apple Intelligence declined this content. Try Claude in Settings." }
+    }
+
+    /// Real meetings contain swearing and touchy subjects. This is Apple's setting for apps that
+    /// rework the user's own text, so ordinary conversation isn't refused.
+    private static let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
 
     private static func ask(instructions: String, prompt: String) async throws -> String {
         // Fresh session each call so earlier chunks don't eat the context window.
-        let session = LanguageModelSession(instructions: instructions)
+        let session = LanguageModelSession(model: model, instructions: instructions)
         do {
             return try await session.respond(to: prompt).content
         } catch let error as LanguageModelSession.GenerationError {
             switch error {
             case .exceededContextWindowSize:
                 throw AppError("Transcript chunk too long for the on-device model.")
-            case .guardrailViolation:
-                throw AppError("Apple Intelligence declined this content. Try Claude in Settings.")
+            case .guardrailViolation, .refusal:
+                throw Declined()
             case .unsupportedLanguageOrLocale:
                 throw AppError("Apple Intelligence doesn't support this meeting's language. Try Claude in Settings.")
             default:
