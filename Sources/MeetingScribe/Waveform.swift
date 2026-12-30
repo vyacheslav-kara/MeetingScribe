@@ -22,8 +22,8 @@ enum Waveform {
 
     static func load(for meeting: Meeting, duration: Double) async -> Levels? {
         let cache = meeting.folder.appendingPathComponent("waveform.json")
-        let me = meeting.folder.appendingPathComponent("me.m4a")
-        let others = meeting.folder.appendingPathComponent("others.m4a")
+        let me = meeting.micURL
+        let others = meeting.systemURL
         if let cached = readCache(cache, newerThan: [me, others]) { return cached }
 
         async let meLevels = rms(url: me, offset: meeting.micOffset, duration: duration)

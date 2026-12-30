@@ -14,6 +14,7 @@
 ## Features
 
 - **Records both sides of the call**: your microphone ("Me") and system audio ("Others") as two separate tracks.
+- **No headphones needed**: when the call plays through your speakers, the other voices are removed from your mic track, so their words don't show up twice.
 - **On-device transcription** with Apple's Speech framework (`SpeechAnalyzer`), with timestamps and speaker labels.
 - **On-device summaries** with Apple Intelligence (Foundation Models). Free, private, works offline.
 - **Optional Claude summaries** for higher quality on long meetings (bring your own Anthropic API key).
@@ -70,7 +71,7 @@ If you have an "Apple Development" signing identity, the build script uses it, s
 
 Use the **⋯** menu on a meeting to transcribe or summarize again, or show the files in Finder. **Copy** copies the summary or transcript, whichever is showing. Press ⌘F in a transcript to find words.
 
-> **Tip:** Use headphones. With speakers, your mic also picks up the other participants, and their words appear twice in the transcript.
+> **Tip:** Headphones still give the best result. With speakers, words you say while someone else is talking can get lost.
 
 ## Safety
 
@@ -110,6 +111,7 @@ ScreenCaptureKit ──┬─ system audio ─→ others.m4a ─┐
 ```
 
 - **Recording**: one `SCStream` captures system audio and the microphone (macOS 15+ API). Each track is written as 1-minute AAC parts in `segments/`, named by their time offset. When recording stops they're joined into `me.m4a` and `others.m4a` (gaps filled with silence) and the parts are deleted.
+- **Echo removal**: the system audio is exactly what your speakers played, so the app works out how it reached the mic and subtracts it. The result is saved as `me_clean.m4a`; `me.m4a` is never changed. Skipped if the mic didn't pick up the speakers.
 - **Transcription**: each track is transcribed separately, then segments are merged in time order and labeled "Me" / "Others".
 - **Summarization (on-device)**: the Apple model has a small context window, so long transcripts are summarized in chunks first, then the notes are combined into the final summary.
 - **Summarization (Claude)**: the full transcript goes to the Claude Messages API in one request.
@@ -119,6 +121,7 @@ Each meeting is a folder:
 ```
 ~/Documents/MeetingScribe/2026-11-12_14-30-00/
 ├── me.m4a
+├── me_clean.m4a      (only if the call played through speakers)
 ├── others.m4a
 ├── transcript.md
 ├── summary.md
@@ -154,6 +157,7 @@ Sources/MeetingScribe/
 ├── Recorder.swift         ScreenCaptureKit capture, 1-minute segments, auto-restart
 ├── PlayerBar.swift        Playback of both tracks, with slider
 ├── Waveform.swift         Volume waveform shown above the slider
+├── EchoRemover.swift      Removes the speakers' sound from the mic track
 ├── SegmentStore.swift     Joins segments into one file per track
 ├── Transcriber.swift      SpeechAnalyzer transcription and merging
 ├── LocalSummarizer.swift  Apple Intelligence summaries (chunked)

@@ -67,7 +67,8 @@ enum Transcriber {
         let sorted = tracks.flatMap { $0 }.sorted { $0.start < $1.start }
         var merged: [Segment] = []
         for seg in sorted {
-            if var last = merged.last, last.speaker == seg.speaker, seg.start - last.end < 2.0 {
+            if var last = merged.last, last.speaker == seg.speaker, seg.start - last.end < 2.0,
+               seg.start - last.start < 20 { // start a new line now and then, so there's a time to click
                 last.text += " " + seg.text
                 last.end = max(last.end, seg.end)
                 merged[merged.count - 1] = last

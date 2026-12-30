@@ -23,6 +23,13 @@ struct Meeting: Codable, Identifiable, Hashable {
     var folder: URL { Meeting.root.appendingPathComponent(id, isDirectory: true) }
     var transcriptURL: URL { folder.appendingPathComponent("transcript.md") }
     var summaryURL: URL { folder.appendingPathComponent("summary.md") }
+    /// The microphone track with the speakers' sound removed. Only exists if the mic picked it up.
+    var cleanMicURL: URL { folder.appendingPathComponent("me_clean.m4a") }
+    /// The best available microphone track.
+    var micURL: URL {
+        FileManager.default.fileExists(atPath: cleanMicURL.path) ? cleanMicURL : folder.appendingPathComponent("me.m4a")
+    }
+    var systemURL: URL { folder.appendingPathComponent("others.m4a") }
     var metaURL: URL { folder.appendingPathComponent("meeting.json") }
 
     func save() throws {
@@ -278,16 +285,18 @@ final class AppModel: ObservableObject {
     func transcribe(_ meeting: Meeting) async {
         var meeting = meeting
         errorMessage = nil
-        busy = "Transcribing your voice…"
+        busy = "Removing speaker sound from your mic…"
         defer { busy = nil }
+        await removeEcho(meeting)
+        busy = "Transcribing your voice…"
         do {
             let locale = Locale(identifier: meeting.locale)
             let mine = try await Transcriber.transcribe(
-                url: meeting.folder.appendingPathComponent("me.m4a"),
+                url: meeting.micURL,
                 locale: locale, speaker: "Me", offset: meeting.micOffset)
             busy = "Transcribing other speakers…"
             let others = try await Transcriber.transcribe(
-                url: meeting.folder.appendingPathComponent("others.m4a"),
+                url: meeting.systemURL,
                 locale: locale, speaker: "Others", offset: meeting.systemOffset)
             let text = Transcriber.render(Transcriber.merge([mine, others]))
             try (text.isEmpty ? "(No speech detected.)" : text).write(to: meeting.transcriptURL, atomically: true, encoding: .utf8)
@@ -299,6 +308,17 @@ final class AppModel: ObservableObject {
             errorMessage = "Transcription failed: \(error.localizedDescription)"
         }
         loadMeetings()
+    }
+
+    /// Without headphones the mic also records everyone else, and their words would appear twice.
+    /// me.m4a is never changed. If cleaning isn't needed or fails, it's used as it is.
+    private func removeEcho(_ meeting: Meeting) async {
+        await Task.detached(priority: .userInitiated) {
+            let report = try? EchoRemover.clean(
+                mic: meeting.folder.appendingPathComponent("me.m4a"), micOffset: meeting.micOffset,
+                reference: meeting.systemURL, referenceOffset: meeting.systemOffset, to: meeting.cleanMicURL)
+            if report == nil { try? FileManager.default.removeItem(at: meeting.cleanMicURL) }
+        }.value
     }
 
     func summarize(_ meeting: Meeting) async {

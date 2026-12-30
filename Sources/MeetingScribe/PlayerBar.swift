@@ -25,15 +25,17 @@ final class MeetingPlayer: ObservableObject {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var tracks: [Channel: CMPersistentTrackID] = [:]
+    private var micURL: URL?
 
     func load(_ meeting: Meeting) async {
-        guard !isReady else { return }
+        let mic = meeting.micURL
+        guard !isReady || mic != micURL else { return }
         let composition = AVMutableComposition()
         var loaded: [Channel: CMPersistentTrackID] = [:]
-        for (channel, name, offset) in [(Channel.me, "me.m4a", meeting.micOffset),
-                                        (Channel.others, "others.m4a", meeting.systemOffset)] {
+        for (channel, url, offset) in [(Channel.me, mic, meeting.micOffset),
+                                       (Channel.others, meeting.systemURL, meeting.systemOffset)] {
             // A track may be missing or unreadable; play whichever ones work.
-            let asset = AVURLAsset(url: meeting.folder.appendingPathComponent(name))
+            let asset = AVURLAsset(url: url)
             guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
                   let range = try? await source.load(.timeRange),
                   let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
@@ -46,7 +48,12 @@ final class MeetingPlayer: ObservableObject {
             }
         }
         let total = composition.duration.seconds
-        guard !Task.isCancelled, !isReady, total.isFinite, total > 0 else { return }
+        guard !Task.isCancelled, total.isFinite, total > 0 else { return }
+
+        // The mic track was cleaned while this meeting was open: swap it in and carry on from the same place.
+        let resume = isReady ? (time: time, playing: isPlaying) : nil
+        if resume != nil { unload() }
+        micURL = mic
 
         let item = AVPlayerItem(asset: composition)
         player.replaceCurrentItem(with: item)
@@ -72,6 +79,10 @@ final class MeetingPlayer: ObservableObject {
                 self.isPlaying = false
                 if !self.isScrubbing { self.time = self.duration }
             }
+        }
+        if let resume {
+            seek(to: resume.time)
+            if resume.playing { play() }
         }
     }
 
@@ -172,7 +183,7 @@ struct PlayerBar: View {
         // Reloads when status changes, e.g. once a recovered recording has been joined.
         .task(id: meeting.status) {
             await player.load(meeting)
-            if player.isReady, levels == nil {
+            if player.isReady { // cached, unless the audio changed
                 levels = await Waveform.load(for: meeting, duration: player.duration)
             }
         }
